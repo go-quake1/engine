@@ -43,9 +43,22 @@ func (b *Backend) AudioStats() AudioStats {
 	if st, ok := b.VoiceStats(); ok {
 		// The mixer is the page's: what it painted is what the output got, at the
 		// pace the worklet ran, not the game's.
-		return AudioStats{Offered: int(st.Painted), Accepted: int(st.Painted)}
+		// The worklet counts from the stream's open, which is before the game loads
+		// its map: only what it painted since MarkAudioStart belongs to the run.
+		n := int(st.Painted - b.paintedAt)
+		return AudioStats{Offered: n, Accepted: n}
 	}
 	return AudioStats{Offered: b.offered, Accepted: b.accepted, Silent: b.out == nil}
+}
+
+// MarkAudioStart says the timed run begins now: the page's mixer has been
+// painting since the stream opened (before the map loaded), so AudioStats counts
+// its frames from this call, over the same span as the run's clock. A no-op
+// without a voice mixer.
+func (b *Backend) MarkAudioStart() {
+	if st, ok := b.VoiceStats(); ok {
+		b.paintedAt = st.Painted
+	}
 }
 
 // LastWrite is when the last sound write returned and how many frames the host

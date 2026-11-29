@@ -51,6 +51,20 @@ func TestAudioStatsAreTheMixersPaintedFrames(t *testing.T) {
 	}
 }
 
+// The worklet paints from the stream's open, before the map loads (playground
+// CI run 46251540172: 1.092 of the game's time with nothing dropped). The run's
+// stats count from MarkAudioStart.
+func TestAudioStatsCountFromTheRunsStart(t *testing.T) {
+	h := &fakeVoiceHost{st: VoiceStats{Painted: 15876}} // 1.44 s of map load
+	b := New(640, 400, nil, nil).WithVoices(h)
+	b.MarkAudioStart()
+	h.st.Painted += 11025
+	if st := b.AudioStats(); st.Offered != 11025 || st.Accepted != 11025 {
+		t.Fatalf("the load time is in the run's frames: %+v", st)
+	}
+	New(640, 400, nil, nil).MarkAudioStart() // no mixer: a no-op, no panic
+}
+
 func TestForwardQueueKeepsTheVoices(t *testing.T) {
 	inner := New(640, 400, nil, nil).WithVoices(&fakeVoiceHost{})
 	outer := backend.ForwardQueue(struct{ backend.Backend }{inner}, inner)

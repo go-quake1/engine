@@ -69,6 +69,7 @@ type Backend struct {
 	// converted into, and the queue as the last write left it.
 	out       AudioOut
 	vhost     VoiceHost // the page's voice mixer (voices.go), nil without
+	paintedAt uint32    // the mixer's Painted when the run began (MarkAudioStart)
 	voices    *voicemix.Mixer
 	pcm       []float32
 	queued    float64
