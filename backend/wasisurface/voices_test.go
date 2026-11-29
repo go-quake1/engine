@@ -65,6 +65,22 @@ func TestAudioStatsCountFromTheRunsStart(t *testing.T) {
 	New(640, 400, nil, nil).MarkAudioStart() // no mixer: a no-op, no panic
 }
 
+// Underruns and starved frames count from the mark too, and a counter that went
+// below its mark (the worklet restarted) reads 0, not a wrapped uint32.
+func TestRunVoiceStatsCountFromTheMarkAndClamp(t *testing.T) {
+	h := &fakeVoiceHost{st: VoiceStats{Painted: 100, Underruns: 1, Starved: 10}}
+	b := New(640, 400, nil, nil).WithVoices(h)
+	b.MarkAudioStart()
+	h.st = VoiceStats{Painted: 300, Underruns: 3, Starved: 87}
+	if st, _ := b.RunVoiceStats(); st.Painted != 200 || st.Underruns != 2 || st.Starved != 77 {
+		t.Fatalf("%+v", st)
+	}
+	h.st = VoiceStats{Painted: 50} // restarted below the mark
+	if st := b.AudioStats(); st.Offered != 0 || st.Accepted != 0 {
+		t.Fatalf("a restarted worklet reports %+v, want 0", st)
+	}
+}
+
 func TestForwardQueueKeepsTheVoices(t *testing.T) {
 	inner := New(640, 400, nil, nil).WithVoices(&fakeVoiceHost{})
 	outer := backend.ForwardQueue(struct{ backend.Backend }{inner}, inner)
