@@ -34,8 +34,14 @@ func (f *fakeVoiceHost) Commit(words []int32, snap *[2 * audioring.VoiceSlots]ui
 	return nil
 }
 
+// Stats is the worklet's counters: it has painted since the stream opened, so
+// they are already non-zero before the game's first commit (the map load), and
+// grow with the run.
 func (f *fakeVoiceHost) Stats() (wasisurface.VoiceStats, error) {
-	return wasisurface.VoiceStats{Painted: 1234, Underruns: 2, Starved: 77}, nil
+	if f.commits == 0 {
+		return wasisurface.VoiceStats{Painted: 15876, Underruns: 1, Starved: 10}, nil
+	}
+	return wasisurface.VoiceStats{Painted: 15876 + 11025, Underruns: 3, Starved: 87}, nil
 }
 
 func (f *fakeVoiceHost) Close() { f.closed++ }
@@ -75,8 +81,46 @@ func TestVoicesGranted(t *testing.T) {
 	if fo.writes != 0 {
 		t.Errorf("the game wrote %d frames to the stream beside the mixer", fo.frames)
 	}
-	if !strings.Contains(out.String(), "voices: painted 1234 frames, underruns 2 (77 frames starved)") {
-		t.Errorf("no voices summary:\n%s", out.String())
+	// Both lines count from the loop's start (MarkAudioStart): the 15876 frames the
+	// worklet painted while the map loaded are not the run's. Deleting the call in
+	// loop() makes both read the raw counters and this fail.
+	if !strings.Contains(out.String(), "voices: painted 11025 frames, underruns 2 (77 frames starved)") {
+		t.Errorf("no voices summary counted from the run's start:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "11025 mix frames offered, 11025 accepted") {
+		t.Errorf("the audio line does not count from the run's start:\n%s", out.String())
+	}
+}
+
+// statsSeq is a mixer whose first reading is before the run (the map load) and
+// every later one after it.
+type statsSeq struct {
+	fakeVoiceHost
+	reads int
+}
+
+func (s *statsSeq) Stats() (wasisurface.VoiceStats, error) {
+	s.reads++
+	if s.reads == 1 {
+		return wasisurface.VoiceStats{Painted: 1000}, nil
+	}
+	return wasisurface.VoiceStats{Painted: 3000}, nil
+}
+
+// loop() marks the audio start before its first frame, so the run's counters
+// leave out what the worklet painted while the map loaded. It needs no game
+// data: a runner with no host fails its first frame, after the mark. Deleting
+// the call in loop() makes the run read 3000 instead of 2000.
+func TestLoopMarksTheAudioStart(t *testing.T) {
+	h := &statsSeq{}
+	be := wasisurface.New(64, 40, nil, nil).WithVoices(h)
+	var out bytes.Buffer
+	err := loop(&out, &runloop.Runner{}, be, 1, nil)
+	if !errors.Is(err, runloop.ErrRunnerNilHost) {
+		t.Fatalf("loop returned %v, want the runner's nil-host error", err)
+	}
+	if st := be.AudioStats(); st.Offered != 2000 {
+		t.Fatalf("the run offered %d frames, want 2000 (3000 painted, 1000 before the loop)", st.Offered)
 	}
 }
 

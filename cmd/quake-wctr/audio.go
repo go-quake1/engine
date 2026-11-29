@@ -123,7 +123,7 @@ func writeAudioStats(out io.Writer, be backend.Backend, el time.Duration, frames
 
 // voiceStatser is what the voices line of writeAudioStats reads.
 type voiceStatser interface {
-	VoiceStats() (wasisurface.VoiceStats, bool)
+	RunVoiceStats() (wasisurface.VoiceStats, bool)
 }
 
 // writeVoiceStats prints what the page's mixer did, when the game has one: the
@@ -135,7 +135,7 @@ func writeVoiceStats(out io.Writer, be backend.Backend, r *runloop.Runner) {
 	if !ok {
 		return
 	}
-	st, ok := s.VoiceStats()
+	st, ok := s.RunVoiceStats() // counted from the run's start, like the audio line
 	if !ok {
 		return
 	}

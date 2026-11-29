@@ -40,12 +40,45 @@ func (b *Backend) WithAudio(out AudioOut) *Backend {
 
 // Stats returns what the sound output did.
 func (b *Backend) AudioStats() AudioStats {
-	if st, ok := b.VoiceStats(); ok {
+	if st, ok := b.RunVoiceStats(); ok {
 		// The mixer is the page's: what it painted is what the output got, at the
 		// pace the worklet ran, not the game's.
-		return AudioStats{Offered: int(st.Painted), Accepted: int(st.Painted)}
+		n := int(st.Painted)
+		return AudioStats{Offered: n, Accepted: n}
 	}
 	return AudioStats{Offered: b.offered, Accepted: b.accepted, Silent: b.out == nil}
+}
+
+// MarkAudioStart says the timed run begins now: the page's mixer has been
+// painting since the stream opened (before the map loaded), so RunVoiceStats and
+// AudioStats count from this call, over the same span as the run's clock. A
+// no-op without a voice mixer.
+func (b *Backend) MarkAudioStart() {
+	if st, ok := b.VoiceStats(); ok {
+		b.marked = st
+	}
+}
+
+// RunVoiceStats is VoiceStats counted from MarkAudioStart (from the stream's
+// open when it was never called): Painted, Underruns and Starved are what the
+// mixer did during the run. A counter below its mark (the worklet restarted) reads
+// 0, not a wrapped uint32.
+func (b *Backend) RunVoiceStats() (VoiceStats, bool) {
+	st, ok := b.VoiceStats()
+	if !ok {
+		return st, false
+	}
+	st.Painted = since(st.Painted, b.marked.Painted)
+	st.Underruns = since(st.Underruns, b.marked.Underruns)
+	st.Starved = since(st.Starved, b.marked.Starved)
+	return st, true
+}
+
+func since(now, mark uint32) uint32 {
+	if now < mark {
+		return 0
+	}
+	return now - mark
 }
 
 // LastWrite is when the last sound write returned and how many frames the host

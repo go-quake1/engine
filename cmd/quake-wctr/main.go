@@ -457,6 +457,9 @@ func loop(out io.Writer, r *runloop.Runner, be backend.Backend, frames int, gt *
 	obs := &quitObserver{Backend: be}
 	r.Backend = backend.ForwardQueue(obs, be)
 	start := time.Now()
+	if m, ok := be.(interface{ MarkAudioStart() }); ok {
+		m.MarkAudioStart() // the page's mixer counts from the stream's open, before the map loaded
+	}
 	// Time the frame's stages: the --frames run prints them at its end, and a
 	// game without --frames reports every --slowtics frames.
 	window := frames
